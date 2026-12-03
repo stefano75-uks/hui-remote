@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">HUI Remote</string>
+    <string name="title_activity_main">HUI Remote</string>
+    <string name="package_name">it.huiremote.app</string>
+    <string name="custom_url_scheme">it.huiremote.app</string>
+</resources>

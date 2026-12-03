@@ -1,0 +1,32 @@
+{
+  "name": "capacitor-udp",
+  "version": "0.0.1",
+  "description": "Minimal UDP sockets for HUI Remote",
+  "main": "index.js",
+  "module": "index.js",
+  "files": [
+    "index.js",
+    "android/src/main/",
+    "android/build.gradle",
+    "android/proguard-rules.pro"
+  ],
+  "author": "HUI Remote",
+  "license": "MIT",
+  "keywords": [
+    "capacitor",
+    "plugin",
+    "native"
+  ],
+  "scripts": {},
+  "devDependencies": {},
+  "peerDependencies": {
+    "@capacitor/core": ">=9.0.0"
+  },
+  "prettier": "@ionic/prettier-config",
+  "swiftlint": "@ionic/swiftlint-config",
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}

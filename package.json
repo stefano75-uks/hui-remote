@@ -1,0 +1,67 @@
+{
+  "name": "hui-remote",
+  "productName": "HUI Remote",
+  "version": "1.0.0",
+  "description": "Controller WiFi per Pro Tools (protocollo HUI su RTP-MIDI): trasporto, mixer, edit, automazione",
+  "author": "HUI Remote",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "build": "esbuild src/app/main.js --bundle --format=iife --target=chrome100 --outfile=www/app.js",
+    "test": "node tools/test-rtp.mjs",
+    "fake-pt": "node tools/fake-protools.mjs",
+    "desktop": "npm run build && electron .",
+    "dist:win": "npm run build && electron-builder --win --publish never",
+    "android:sync": "npm run build && cap sync android",
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleRelease"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.0.0",
+    "@capacitor/cli": "^9.0.0",
+    "@capacitor/core": "^9.0.0",
+    "capacitor-udp": "file:plugins/udp",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.0.0",
+    "esbuild": "^0.28.0"
+  },
+  "build": {
+    "appId": "it.huiremote.app",
+    "productName": "HUI Remote",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "www/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "HUI-Remote-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "HUI-Remote-Portable-${version}.${ext}"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "appId": "it.huiremote.app",
+  "appName": "HUI Remote",
+  "webDir": "www",
+  "android": { "backgroundColor": "#0e1013" }
+}

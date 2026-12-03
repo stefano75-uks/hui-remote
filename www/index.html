@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#111317">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>HUI Remote</title>
+<style>
+:root{
+  --bg:#0e1013; --panel:#171a1f; --panel2:#1f232a; --line:#2a2f38; --text:#e7e9ee; --dim:#8a919e;
+  --btn:#262b33; --btn2:#2f3540; --accent:#3aa0ff; --play:#2ecc71; --rec:#ff3b3b; --solo:#ffcc00; --mute:#ff8a00;
+  --sel:#3aa0ff; --lcd:#0b1a12; --lcdtxt:#7dffb0;
+  --safe-b:max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px));
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:14px/1.2 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none}
+body{display:flex;flex-direction:column;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit}
+
+/* ---------- header ---------- */
+header{display:flex;align-items:center;gap:10px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top),var(--safe-area-inset-top,0px));background:var(--panel);border-bottom:1px solid var(--line)}
+.dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none;box-shadow:0 0 0 3px #0003}
+.dot.ok{background:var(--play)} .dot.warn{background:var(--solo)} .dot.bad{background:var(--rec)}
+#status{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:30vw}
+#tc{flex:1;text-align:center;font:600 clamp(20px,6vw,34px)/1 ui-monospace,"SF Mono",Menlo,Consolas,monospace;letter-spacing:1px;color:var(--lcdtxt);white-space:pre}
+#tcmode{font-size:10px;color:var(--dim);border:1px solid var(--line);border-radius:4px;padding:2px 5px}
+#recind{width:12px;height:12px;border-radius:50%;background:#3a1a1a}
+#recind.on{background:var(--rec);box-shadow:0 0 10px var(--rec);animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.35}}
+.iconbtn{background:var(--btn);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px}
+.iconbtn.on{background:var(--accent);color:#fff}
+
+#lcd{display:none;background:var(--lcd);color:var(--lcdtxt);font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:6px 10px;white-space:pre;overflow-x:auto;border-bottom:1px solid var(--line)}
+#lcd.show{display:block}
+#banner{display:none;background:#3b2a00;color:#ffd970;padding:6px 12px;font-size:12px;text-align:center}
+#banner.show{display:block}
+
+/* ---------- tabs ---------- */
+#tabs{display:flex;background:var(--panel);border-bottom:1px solid var(--line)}
+#tabs button{flex:1;background:none;border:0;padding:10px 4px;color:var(--dim);font-weight:600;font-size:13px;border-bottom:2px solid transparent}
+#tabs button.active{color:var(--text);border-bottom-color:var(--accent)}
+main{flex:1;overflow:hidden;position:relative}
+section{position:absolute;inset:0;overflow:auto;padding:12px;display:none;-webkit-overflow-scrolling:touch}
+section.active{display:block}
+h3{margin:14px 2px 8px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:var(--dim);font-weight:700}
+h3:first-child{margin-top:2px}
+
+/* ---------- buttons ---------- */
+.b{background:var(--btn);border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 8px;font-weight:600;font-size:13px;letter-spacing:.3px;display:flex;align-items:center;justify-content:center;gap:6px;touch-action:manipulation;transition:background .08s,transform .05s;cursor:pointer}
+.b.pressed{transform:scale(.96);background:var(--btn2)}
+.b.on{background:var(--accent);border-color:transparent;color:#fff}
+.b.held{outline:2px solid var(--accent);outline-offset:-2px}
+.b.play.on{background:var(--play);color:#04140a}
+.b.rec{color:var(--rec)} .b.rec.on{background:var(--rec);color:#fff}
+.b.stop.on{background:#5a6170}
+.b.big{min-height:68px;font-size:22px;border-radius:14px}
+.b svg{width:26px;height:26px;fill:currentColor}
+.b.big svg{width:34px;height:34px}
+.grid{display:grid;gap:8px}
+.g3{grid-template-columns:repeat(3,1fr)} .g4{grid-template-columns:repeat(4,1fr)} .g6{grid-template-columns:repeat(6,1fr)} .g8{grid-template-columns:repeat(8,1fr)}
+.row{display:flex;gap:8px;overflow-x:auto;padding-bottom:2px}
+.row .b{flex:1 0 auto;min-width:62px}
+.two{display:grid;gap:14px}
+@media (min-width:820px){ .two{grid-template-columns:1fr 1fr} }
+
+/* ---------- jog / cursor ---------- */
+.navwrap{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:center}
+#jog{width:min(100%,240px);aspect-ratio:1;border-radius:50%;margin:auto;position:relative;touch-action:none;
+  background:radial-gradient(circle at 50% 50%,#2b313b 0 28%,#1b1f26 29% 100%);border:1px solid var(--line);box-shadow:inset 0 2px 12px #0008}
+#jog .mark{position:absolute;left:50%;top:8%;width:10px;height:10px;margin-left:-5px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px var(--accent)}
+#jog .lbl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--dim);pointer-events:none}
+.cursor{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:220px;margin:auto}
+.cursor .b{min-height:52px}
+
+/* ---------- mixer ---------- */
+#sec-mixer{display:none;flex-direction:column;padding:8px 0 0}
+#sec-mixer.active{display:flex}
+.mixtools{padding:0 10px 8px;display:flex;flex-direction:column;gap:8px}
+#strips{flex:1;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;padding:0 10px 10px;scroll-snap-type:x mandatory}
+.strip{flex:0 0 82px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;display:flex;flex-direction:column;gap:5px;scroll-snap-align:start;min-height:0}
+.strip.unitsep{margin-left:10px}
+.sname{background:var(--lcd);color:var(--lcdtxt);font:600 13px ui-monospace,Menlo,Consolas,monospace;text-align:center;padding:5px 0;border-radius:6px;white-space:pre}
+.strip.selected .sname{outline:2px solid var(--sel)}
+.knob{width:52px;height:52px;margin:0 auto;touch-action:none;position:relative;cursor:ns-resize}
+.knob svg{width:100%;height:100%}
+.sb{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.sb .b{min-height:32px;font-size:11px;padding:2px;border-radius:7px}
+.b.solo.on{background:var(--solo);color:#221a00}
+.b.mute.on{background:var(--mute);color:#2a1300}
+.b.rdy.on{background:var(--rec);color:#fff}
+.b.ins.on{background:#8e5cff;color:#fff}
+.b.sel.on{background:var(--sel)}
+.fwrap{flex:1;display:flex;gap:5px;min-height:150px;justify-content:center}
+.meters{display:flex;gap:2px;padding:6px 0}
+.meters i{display:block;width:6px;background:#0a0c0f;border-radius:2px;position:relative;overflow:hidden}
+.meters i b{position:absolute;left:0;right:0;bottom:0;height:0%;
+  background:linear-gradient(to top,#22c55e 0%,#22c55e 62%,#eab308 75%,#f97316 88%,#ef4444 95%);background-size:100% var(--mh,200px);background-position:bottom;transition:height .06s linear}
+.ftrack{width:36px;position:relative;touch-action:none;cursor:ns-resize}
+.ftrack::before{content:"";position:absolute;left:50%;top:14px;bottom:14px;width:4px;margin-left:-2px;background:#07080a;border-radius:2px;box-shadow:inset 0 0 0 1px #000}
+.ftrack .tick{position:absolute;left:2px;right:2px;height:1px;background:#ffffff14}
+.fcap{position:absolute;left:0;right:0;height:28px;border-radius:5px;background:linear-gradient(#e4e7ec,#9aa1ad 45%,#5d636e 50%,#a6adb8 55%,#d5d9df);box-shadow:0 2px 6px #000a;pointer-events:none}
+.fcap::after{content:"";position:absolute;left:3px;right:3px;top:13px;height:2px;background:#111}
+.ftrack.touch .fcap{box-shadow:0 0 0 2px var(--accent),0 2px 6px #000a}
+.fval{font:10px ui-monospace,monospace;color:var(--dim);text-align:center}
+
+/* ---------- mini transport ---------- */
+#mini{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;padding:8px 10px calc(8px + var(--safe-b));background:var(--panel);border-top:1px solid var(--line)}
+#mini .b{min-height:48px}
+#mini .b svg{width:22px;height:22px}
+
+#pinbox{position:fixed;inset:0;background:#000c;display:none;align-items:center;justify-content:center;z-index:9}
+#pinbox.show{display:flex}
+#pinbox form{background:var(--panel);padding:20px;border-radius:14px;display:flex;flex-direction:column;gap:10px;width:260px}
+#pinbox input{font-size:22px;text-align:center;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.muted{color:var(--dim);font-size:12px}
+
+.form{display:flex;flex-direction:column;gap:12px;max-width:520px}
+.form label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--dim);font-weight:600}
+.form label.check{flex-direction:row;align-items:center;gap:10px;color:var(--text);font-size:14px}
+.form input:not([type=checkbox]),.form select{font:16px inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.form input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent)}
+.help{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.5;color:#c9ced8}
+.help ol{margin:6px 0 12px;padding-left:20px}
+#connlog{white-space:pre-wrap;min-height:2em}
+body.demo .netonly{display:none} body:not(.demo) .demoonly{display:none}
+#banner .lnk{text-decoration:underline;cursor:pointer;margin-left:6px}
+</style>
+</head>
+<body>
+<header>
+  <span id="dot" class="dot"></span>
+  <span id="status">connessione…</span>
+  <div id="tc">--:--:--:--</div>
+  <span id="tcmode">—</span>
+  <span id="recind" title="Registrazione"></span>
+  <button class="iconbtn" id="lcdbtn" title="Display">LCD</button>
+  <button class="iconbtn" id="setbtn" title="Connessione">⚙</button>
+</header>
+<div id="lcd"></div>
+<div id="banner"></div>
+<div id="tabs">
+  <button data-tab="transport" class="active">Trasporto</button>
+  <button data-tab="mixer">Mixer</button>
+  <button data-tab="edit">Edit</button>
+  <button data-tab="auto">Automazione</button>
+</div>
+
+<main>
+  <!-- ===================== TRASPORTO ===================== -->
+  <section id="sec-transport" class="active">
+    <div class="two">
+      <div>
+        <h3>Trasporto</h3>
+        <div class="grid g3">
+          <button class="b big" data-z="0x0f" data-p="0" data-ico="rtz"></button>
+          <button class="b big" data-z="0x0e" data-p="1" data-ico="rew"></button>
+          <button class="b big" data-z="0x0e" data-p="2" data-ico="ff"></button>
+          <button class="b big stop" data-z="0x0e" data-p="3" data-ico="stop"></button>
+          <button class="b big play" data-z="0x0e" data-p="4" data-ico="play"></button>
+          <button class="b big rec" data-z="0x0e" data-p="5" data-ico="rec"></button>
+        </div>
+        <h3>Opzioni</h3>
+        <div class="grid g4">
+          <button class="b" data-z="0x0f" data-p="3">LOOP</button>
+          <button class="b" data-z="0x0f" data-p="4">Q.PUNCH</button>
+          <button class="b" data-z="0x0f" data-p="2">ONLINE</button>
+          <button class="b" data-z="0x0f" data-p="1">END</button>
+          <button class="b" data-z="0x10" data-p="0">AUDITION</button>
+          <button class="b" data-z="0x10" data-p="1">PRE</button>
+          <button class="b" data-z="0x10" data-p="2">IN</button>
+          <button class="b" data-z="0x10" data-p="3">OUT</button>
+          <button class="b" data-z="0x10" data-p="4">POST</button>
+          <button class="b" data-z="0x0c" data-p="6">REC ALL</button>
+          <button class="b" data-z="0x08" data-p="3">UNDO</button>
+          <button class="b" data-z="0x08" data-p="7">SAVE</button>
+        </div>
+        <h3>Finestre</h3>
+        <div class="grid g3">
+          <button class="b" data-z="0x09" data-p="0">MIX</button>
+          <button class="b" data-z="0x09" data-p="1">EDIT</button>
+          <button class="b" data-z="0x09" data-p="2">TRANSPORT</button>
+          <button class="b" data-z="0x09" data-p="3">MEM-LOC</button>
+          <button class="b" data-z="0x09" data-p="4">STATUS</button>
+          <button class="b" data-z="0x09" data-p="5">ALT</button>
+        </div>
+      </div>
+      <div>
+        <h3>Navigazione · Jog</h3>
+        <div class="grid g2" style="grid-template-columns:1fr 1fr;margin-bottom:10px">
+          <button class="b" data-z="0x0d" data-p="5">SCRUB</button>
+          <button class="b" data-z="0x0d" data-p="6">SHUTTLE</button>
+        </div>
+        <div class="navwrap">
+          <div id="jog"><div class="mark"></div><div class="lbl">JOG</div></div>
+          <div class="cursor">
+            <span></span><button class="b" data-z="0x0d" data-p="4">▲</button><span></span>
+            <button class="b" data-z="0x0d" data-p="1">◀</button><button class="b" data-z="0x0d" data-p="2">MODE</button><button class="b" data-z="0x0d" data-p="3">▶</button>
+            <span></span><button class="b" data-z="0x0d" data-p="0">▼</button><span></span>
+          </div>
+        </div>
+        <p class="muted">Il jog funziona in modalità SCRUB o SHUTTLE. Le frecce navigano in Edit/Mix (es. zoom, selezione tracce).</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== MIXER ===================== -->
+  <section id="sec-mixer">
+    <div class="mixtools">
+      <div class="row">
+        <button class="b" data-z="0x0a" data-p="1">◀◀ BANK</button>
+        <button class="b" data-z="0x0a" data-p="0">◀ CH</button>
+        <button class="b" data-z="0x0a" data-p="2">CH ▶</button>
+        <button class="b" data-z="0x0a" data-p="3">BANK ▶▶</button>
+        <button class="b" data-z="0x08" data-p="1" data-latch>SHIFT</button>
+        <button class="b" data-z="0x08" data-p="5" data-latch>OPT/ALL</button>
+        <button class="b" data-z="0x08" data-p="4" data-latch>ALT/FINE</button>
+      </div>
+      <div class="row">
+        <button class="b" data-z="0x0b" data-p="2">PAN</button>
+        <button class="b" data-z="0x0b" data-p="7">SEND A</button>
+        <button class="b" data-z="0x0b" data-p="6">SEND B</button>
+        <button class="b" data-z="0x0b" data-p="5">SEND C</button>
+        <button class="b" data-z="0x0b" data-p="4">SEND D</button>
+        <button class="b" data-z="0x0b" data-p="3">SEND E</button>
+        <button class="b" data-z="0x0b" data-p="1">INPUT</button>
+        <button class="b" data-z="0x0b" data-p="0">OUTPUT</button>
+        <button class="b" data-z="0x0c" data-p="0">ASSIGN</button>
+        <button class="b" data-z="0x0c" data-p="1">DEFAULT</button>
+        <button class="b" data-z="0x0c" data-p="2">SUSPEND</button>
+        <button class="b" data-z="0x0c" data-p="3">SHIFT</button>
+        <button class="b" data-z="0x0c" data-p="4">MUTE</button>
+        <button class="b" data-z="0x0c" data-p="5">BYPASS</button>
+        <button class="b" data-z="0x0c" data-p="6">REC ALL</button>
+      </div>
+    </div>
+    <div id="strips"></div>
+  </section>
+
+  <!-- ===================== EDIT ===================== -->
+  <section id="sec-edit">
+    <div class="two">
+      <div>
+        <h3>Modificatori (tocca per bloccare)</h3>
+        <div class="grid g4">
+          <button class="b" data-z="0x08" data-p="1" data-latch>SHIFT</button>
+          <button class="b" data-z="0x08" data-p="0" data-latch>CTRL</button>
+          <button class="b" data-z="0x08" data-p="5" data-latch>OPTION</button>
+          <button class="b" data-z="0x08" data-p="4" data-latch>ALT</button>
+        </div>
+        <h3>Edit</h3>
+        <div class="grid g3">
+          <button class="b" data-z="0x1a" data-p="1">CUT</button>
+          <button class="b" data-z="0x1a" data-p="4">COPY</button>
+          <button class="b" data-z="0x1a" data-p="0">PASTE</button>
+          <button class="b" data-z="0x1a" data-p="3">DELETE</button>
+          <button class="b" data-z="0x1a" data-p="5">SEPARATE</button>
+          <button class="b" data-z="0x1a" data-p="2">CAPTURE</button>
+          <button class="b" data-z="0x08" data-p="2">EDIT MODE</button>
+          <button class="b" data-z="0x08" data-p="6">EDIT TOOL</button>
+          <button class="b" data-z="0x08" data-p="3">UNDO</button>
+        </div>
+        <h3>Tasti funzione</h3>
+        <div class="grid g4">
+          <button class="b" data-z="0x1b" data-p="0">F1</button><button class="b" data-z="0x1b" data-p="1">F2</button>
+          <button class="b" data-z="0x1b" data-p="2">F3</button><button class="b" data-z="0x1b" data-p="3">F4</button>
+          <button class="b" data-z="0x1b" data-p="4">F5</button><button class="b" data-z="0x1b" data-p="5">F6</button>
+          <button class="b" data-z="0x1b" data-p="6">F7</button><button class="b" data-z="0x1b" data-p="7">F8</button>
+        </div>
+        <h3>Gruppi / Status</h3>
+        <div class="grid g3">
+          <button class="b" data-z="0x19" data-p="5">GROUP</button>
+          <button class="b" data-z="0x19" data-p="4">CREATE</button>
+          <button class="b" data-z="0x19" data-p="3">SUSPEND</button>
+          <button class="b" data-z="0x19" data-p="2">AUTO</button>
+          <button class="b" data-z="0x19" data-p="1">MONITOR</button>
+          <button class="b" data-z="0x19" data-p="0">PHASE</button>
+        </div>
+      </div>
+      <div>
+        <h3>Tastierino numerico (Memory Location / Transport)</h3>
+        <div class="grid g4">
+          <button class="b" data-z="0x15" data-p="4">CLR</button><button class="b" data-z="0x15" data-p="5">=</button><button class="b" data-z="0x15" data-p="6">/</button><button class="b" data-z="0x15" data-p="7">*</button>
+          <button class="b" data-z="0x15" data-p="0">7</button><button class="b" data-z="0x15" data-p="1">8</button><button class="b" data-z="0x15" data-p="2">9</button><button class="b" data-z="0x15" data-p="3">−</button>
+          <button class="b" data-z="0x13" data-p="2">4</button><button class="b" data-z="0x13" data-p="4">5</button><button class="b" data-z="0x13" data-p="7">6</button><button class="b" data-z="0x14" data-p="1">+</button>
+          <button class="b" data-z="0x13" data-p="1">1</button><button class="b" data-z="0x13" data-p="3">2</button><button class="b" data-z="0x13" data-p="6">3</button><button class="b" data-z="0x14" data-p="0">ENTER</button>
+          <button class="b" data-z="0x13" data-p="0" style="grid-column:span 2">0</button><button class="b" data-z="0x13" data-p="5">.</button><span></span>
+        </div>
+        <p class="muted">Richiamo marker: <b>.</b> numero <b>.</b> (come sul tastierino del Mac, modalità Classic/Transport).</p>
+        <h3>Control room</h3>
+        <div class="grid g4">
+          <button class="b" data-z="0x11" data-p="2">IN 1</button><button class="b" data-z="0x11" data-p="1">IN 2</button><button class="b" data-z="0x11" data-p="0">IN 3</button><button class="b" data-z="0x11" data-p="4">DISCRETE</button>
+          <button class="b" data-z="0x12" data-p="2">OUT 1</button><button class="b" data-z="0x12" data-p="1">OUT 2</button><button class="b" data-z="0x12" data-p="0">OUT 3</button><button class="b" data-z="0x11" data-p="3">MUTE</button>
+          <button class="b" data-z="0x12" data-p="3">DIM</button><button class="b" data-z="0x12" data-p="4">MONO</button><button class="b" data-z="0x0e" data-p="0">TALKBACK</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== AUTOMAZIONE ===================== -->
+  <section id="sec-auto">
+    <div class="two">
+      <div>
+        <h3>Modo automazione (tracce selezionate)</h3>
+        <div class="grid g3">
+          <button class="b" data-z="0x18" data-p="3">OFF</button>
+          <button class="b" data-z="0x18" data-p="2">READ</button>
+          <button class="b" data-z="0x18" data-p="5">TOUCH</button>
+          <button class="b" data-z="0x18" data-p="1">LATCH</button>
+          <button class="b" data-z="0x18" data-p="4">WRITE</button>
+          <button class="b" data-z="0x18" data-p="0">TRIM</button>
+        </div>
+        <h3>Abilita scrittura</h3>
+        <div class="grid g3">
+          <button class="b" data-z="0x17" data-p="2">FADER</button>
+          <button class="b" data-z="0x17" data-p="1">PAN</button>
+          <button class="b" data-z="0x17" data-p="5">MUTE</button>
+          <button class="b" data-z="0x17" data-p="4">SEND</button>
+          <button class="b" data-z="0x17" data-p="3">SEND MUTE</button>
+          <button class="b" data-z="0x17" data-p="0">PLUG-IN</button>
+        </div>
+      </div>
+      <div>
+        <h3>Plug-in / Insert</h3>
+        <div class="grid g4">
+          <button class="b" data-z="0x1c" data-p="0">INS/PARAM</button>
+          <button class="b" data-z="0x1c" data-p="1">ASSIGN</button>
+          <button class="b" data-z="0x1c" data-p="6">BYPASS</button>
+          <button class="b" data-z="0x1c" data-p="7">COMPARE</button>
+          <button class="b" data-z="0x1c" data-p="2">SEL 1</button>
+          <button class="b" data-z="0x1c" data-p="3">SEL 2</button>
+          <button class="b" data-z="0x1c" data-p="4">SEL 3</button>
+          <button class="b" data-z="0x1c" data-p="5">SEL 4</button>
+        </div>
+        <p class="muted">Premi INS su una traccia nel Mixer, poi INS/PARAM per modificare i parametri del plug-in con le manopole.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== CONNESSIONE ===================== -->
+  <section id="sec-settings">
+    <div class="two">
+      <div>
+        <h3>Connessione a Pro Tools</h3>
+        <div class="form">
+          <label>Modalità
+            <select id="cfg-mode">
+              <option value="net">Pro Tools (rete MIDI / RTP-MIDI)</option>
+              <option value="demo">Demo (senza Pro Tools)</option>
+            </select>
+          </label>
+          <label class="netonly">Indirizzo IP del computer con Pro Tools
+            <input id="cfg-host" inputmode="decimal" placeholder="es. 192.168.1.20" autocomplete="off">
+          </label>
+          <label class="netonly">Porte delle sessioni di rete (una per banco da 8 canali)
+            <input id="cfg-ports" placeholder="5004" autocomplete="off">
+          </label>
+          <label class="demoonly">Banchi da 8 canali (demo)
+            <select id="cfg-units"><option>1</option><option>2</option><option>3</option><option>4</option></select>
+          </label>
+          <label class="check"><input type="checkbox" id="cfg-invert"> Inverti manopole / jog</label>
+          <label class="check"><input type="checkbox" id="cfg-auto" checked> Connetti all'avvio</label>
+          <div class="grid g2" style="grid-template-columns:1fr 1fr">
+            <button class="b on" id="btn-connect">Connetti</button>
+            <button class="b" id="btn-disconnect">Disconnetti</button>
+          </div>
+          <div id="connlog" class="muted"></div>
+        </div>
+      </div>
+      <div>
+        <h3>Configurazione (una volta sola)</h3>
+        <div class="help">
+          <b>Mac</b>
+          <ol>
+            <li>Apri <i>Configurazione MIDI Audio</i> › Finestra › <i>Mostra studio MIDI</i> › icona <i>Rete</i> (globo).</li>
+            <li>Crea una sessione con <b>+</b>, spunta la casella per attivarla e imposta <i>Chi può connettersi</i> su <b>Chiunque</b>. Annota la <b>porta</b> (di solito 5004).</li>
+            <li>In Pro Tools: <i>Setup › Periferiche › Controller MIDI</i>: Tipo <b>HUI</b>, Ricevi da e Invia a: <b>Session 1</b> (il nome della sessione).</li>
+          </ol>
+          <b>Windows</b>
+          <ol>
+            <li>Installa <b>rtpMIDI</b> (gratuito, di Tobias Erichsen) e crea una sessione (pulsante <b>+</b>), attivandola.</li>
+            <li>Su <i>Who may connect to me</i> scegli <b>Anyone</b>. Autorizza rtpMIDI nel firewall.</li>
+            <li>In Pro Tools: Periferiche › Controller MIDI: Tipo <b>HUI</b>, porte = la sessione rtpMIDI.</li>
+          </ol>
+          <p>Telefono/tablet e computer devono stare sulla stessa rete WiFi. Per 16 o più canali crea più sessioni (porte diverse, es. 5004, 5006) e più controller HUI in Pro Tools, nello stesso ordine.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav id="mini">
+  <button class="b" data-z="0x0f" data-p="0" data-ico="rtz"></button>
+  <button class="b" data-z="0x0e" data-p="1" data-ico="rew"></button>
+  <button class="b" data-z="0x0e" data-p="2" data-ico="ff"></button>
+  <button class="b stop" data-z="0x0e" data-p="3" data-ico="stop"></button>
+  <button class="b play" data-z="0x0e" data-p="4" data-ico="play"></button>
+  <button class="b rec" data-z="0x0e" data-p="5" data-ico="rec"></button>
+  <button class="b" data-z="0x0f" data-p="3" data-ico="loop"></button>
+</nav>
+
+
+
+<script src="app.js"></script>
+</body>
+</html>
