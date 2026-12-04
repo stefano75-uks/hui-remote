@@ -186,6 +186,8 @@ export class RtpMidiSession extends Emitter {
   }
 
   _feedback() {
+    if (this.state === 'connected' && this._tr && Date.now() - this._tr.last > 10000) this._traffic('tick', []);
+    else if (this.state === 'connected' && !this._tr) this._tr = { in: 0, out: 0, tick: 0, shown: { in: 0, out: 0, tick: 99 }, last: Date.now() };
     if (this.lastRxSeq === null || this.lastRxSeq === this.rsSent) return;
     const buf = new Uint8Array(12);
     const dv = new DataView(buf.buffer);
@@ -234,7 +236,24 @@ export class RtpMidiSession extends Emitter {
 
   _onInvite() { /* l'iniziatore non accetta inviti */ }
 
+  _traffic(dir, m) {
+    // diagnostica: primi messaggi in chiaro, poi un riepilogo ogni 10 s
+    const t = (this._tr ||= { in: 0, out: 0, shown: { in: 0, out: 0 }, last: Date.now() });
+    if (dir !== 'tick') t[dir]++;
+    if (dir !== 'tick' && t.shown[dir] < 4) {
+      t.shown[dir]++;
+      const hex = Array.from(m.slice(0, 12), (x) => x.toString(16).padStart(2, '0')).join(' ');
+      this.log(`  MIDI ${dir === 'in' ? 'ricevuto dal PC' : 'inviato al PC'}: ${hex}${m.length > 12 ? ' …' : ''}`);
+    }
+    if (Date.now() - t.last > 10000) {
+      t.last = Date.now();
+      this.log(`  traffico MIDI ultimi 10 s: ricevuti ${t.in}, inviati ${t.out}${t.in === 0 ? ' – Pro Tools non sta inviando nulla su questa sessione' : ''}`);
+      t.in = 0; t.out = 0;
+    }
+  }
+
   _deliver(m) {
+    this._traffic('in', m);
     if (m[0] !== 0xf0 && m[0] !== 0xf7) { this.emit('midi', m); return; }
     const last = m[m.length - 1];
     if (m[0] === 0xf0 && last === 0xf7) { this.emit('midi', m); return; }
@@ -249,6 +268,7 @@ export class RtpMidiSession extends Emitter {
   // ---------------------------------------------------------- invio
   send(msg) {
     if (this.state !== 'connected') return;
+    this._traffic('out', msg);
     this.queue.push(msg);
     if (this.queue.length === 1) queueMicrotask(() => this._flush());
   }

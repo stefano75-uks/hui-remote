@@ -17,7 +17,7 @@ const ICONS = {
 $$('[data-ico]').forEach((el) => (el.innerHTML = ICONS[el.dataset.ico]));
 
 // ------------------------------------------------ configurazione
-const DEFAULTS = { mode: 'net', role: 'listen', lport: '5006', host: '', ports: '5004', units: 1, invert: false, auto: true };
+const DEFAULTS = { mode: 'net', role: 'init', lport: '5006', host: '', ports: '5004', units: 1, invert: false, auto: true };
 const store = {
   get() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('huicfg') || '{}') }; } catch { return { ...DEFAULTS }; } },
   set(c) { try { localStorage.setItem('huicfg', JSON.stringify(c)); } catch {} },
