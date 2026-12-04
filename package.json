@@ -1,7 +1,7 @@
 {
   "name": "hui-remote",
   "productName": "HUI Remote",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Controller WiFi per Pro Tools (protocollo HUI su RTP-MIDI): trasporto, mixer, edit, automazione",
   "author": "HUI Remote",
   "license": "MIT",

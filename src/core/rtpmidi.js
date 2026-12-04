@@ -99,9 +99,13 @@ export class RtpMidiSession extends Emitter {
     this.state = 'connecting';
     this.emit('state', this.state);
     await this._openPair();
+    this.log(`Porte locali aperte: ${this.ctrl.port} (controllo) e ${this.data.port} (dati)`);
     this.unlisten = this.a.addListener((id, data, host, port) => this._onPacket(id, data, host, port));
+    this.log(`Invito alla sessione su ${this.host}:${this.port} (controllo)…`);
     await this._invite(this.ctrl, this.port);
+    this.log(`OK da "${this.remoteName}" sulla porta di controllo. Invito sulla porta dati ${this.port + 1}…`);
     await this._invite(this.data, this.port + 1);
+    this.log('OK anche sulla porta dati: sessione RTP-MIDI attiva.');
     this.state = 'connected';
     this.emit('state', this.state);
     this.lastSyncReply = Date.now();
@@ -117,18 +121,24 @@ export class RtpMidiSession extends Emitter {
     this.timers.push(setInterval(() => this._feedback(), 1000));
   }
 
+  log(t) { this.emit('log', t); }
+
   async _openPair() {
-    for (let attempt = 0; attempt < 25; attempt++) {
-      const p = 50000 + 2 * Math.floor(Math.random() * 7000);
+    // 1) porta scelta dal sistema (evita le zone riservate da Hyper-V/WSL su Windows)
+    // 2) poi porte casuali in zone diverse
+    let lastErr = '';
+    const candidates = [0, 0, 0, 0, 0, 0];
+    for (let k = 0; k < 20; k++) candidates.push((k % 2 ? 20000 : 52000) + 2 * Math.floor(Math.random() * 5000));
+    for (const p of candidates) {
       let c;
-      try { c = await this.a.open(p); } catch { continue; }
+      try { c = await this.a.open(p); } catch (e) { lastErr = String(e && e.message || e); continue; }
       try {
         const d = await this.a.open(c.port + 1);
         this.ctrl = c; this.data = d;
         return;
-      } catch { this.a.close(c.id); }
+      } catch (e) { lastErr = String(e && e.message || e); this.a.close(c.id); }
     }
-    throw new Error('Impossibile aprire le porte UDP locali');
+    throw new Error(`Impossibile aprire le porte UDP locali (${lastErr})`);
   }
 
   _invite(sock, port) {
@@ -136,8 +146,9 @@ export class RtpMidiSession extends Emitter {
       let tries = 0;
       const pkt = this._sessionPacket(CMD.IN, true);
       const send = () => {
-        if (tries++ >= 6) { cleanup(); reject(new Error(`Nessuna risposta da ${this.host}:${port}`)); return; }
-        this.a.send(sock.id, this.host, port, pkt).catch(() => {});
+        if (tries++ >= 6) { cleanup(); reject(new Error(`Nessuna risposta da ${this.host}:${port} dopo 6 tentativi`)); return; }
+        if (tries > 1) this.log(`  …nessuna risposta, tentativo ${tries}/6`);
+        this.a.send(sock.id, this.host, port, pkt).catch((e) => this.log(`  ERRORE invio a ${this.host}:${port}: ${e && e.message || e}`));
       };
       const timer = setInterval(send, 1000);
       const cleanup = () => { clearInterval(timer); this.off('_reply', onReply); };
@@ -185,6 +196,7 @@ export class RtpMidiSession extends Emitter {
   _onPacket(id, b, host, port) {
     if (!this.ctrl || (id !== this.ctrl.id && id !== this.data.id)) return;
     if (b.length < 4) return;
+    if (this.state === 'connecting') this.log(`  ricevuto pacchetto da ${host}:${port} (${b.length} byte, ${b[0] === 0xff ? String.fromCharCode(b[2], b[3]) : 'RTP'})`);
     const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
     if (dv.getUint16(0) === SIG) {
       const cmd = dv.getUint16(2);

@@ -26,7 +26,19 @@ const S = { units: [], leds: [], online: [], sess: [] };
 let conn = { units: [], sessions: [], sims: [], retry: [], cfg: null, gen: 0 };
 
 function setStatus(txt, cls) { $('#status').textContent = txt; $('#dot').className = 'dot ' + cls; }
-function log(t) { $('#connlog').textContent = t; }
+function log(t) { $('#connlog').textContent = t; diag(t); }
+const DIAG = [];
+function diag(t) {
+  const d = new Date(), ts = d.toTimeString().slice(0, 8);
+  DIAG.push(`${ts}  ${t}`);
+  while (DIAG.length > 60) DIAG.shift();
+  const el = $('#diag'); if (el) { el.textContent = DIAG.join('\n'); el.scrollTop = el.scrollHeight; }
+}
+function platformName() {
+  if (window.nativeUdp) return 'Windows/desktop (Electron)';
+  try { if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return 'Android'; } catch {}
+  return 'browser';
+}
 function updateOnline() {
   const cfg = conn.cfg;
   let txt, cls, banner = '';
@@ -79,6 +91,7 @@ function startConnection(cfg) {
     ? Array.from({ length: +cfg.units || 1 }, () => 0)
     : String(cfg.ports || '5004').split(/[,; ]+/).map(Number).filter((p) => p > 0 && p < 65535).slice(0, 4);
   if (!ports.length) ports.push(5004);
+  diag(`Avvio: modalità ${demo ? 'Demo' : 'Pro Tools'} · ${demo ? '' : `host ${cfg.host} · porte ${ports.join(',')} · `}piattaforma ${platformName()}`);
   const udp = demo ? null : getUdp();
   if (!demo && !udp) { log('Questa versione (browser) supporta solo la modalità Demo.'); updateOnline(); return; }
   if (!demo && !/^\d{1,3}(\.\d{1,3}){3}$/.test(cfg.host)) { log("Inserisci l'indirizzo IP del computer (es. 192.168.1.20)."); updateOnline(); openSettings(); return; }
@@ -103,6 +116,7 @@ function startConnection(cfg) {
       conn.sessions[i] = s;
       target = (b) => s.send(b);
       s.on('midi', (m) => unit.feed(m));
+      s.on('log', (t) => diag(`[Banco ${i + 1}] ${t}`));
       s.on('state', (st, why) => {
         if (gen !== conn.gen) return;
         S.sess[i] = st;
@@ -130,7 +144,7 @@ function startConnection(cfg) {
 }
 
 function wireUnit(u, i) {
-  u.on('online', (on) => { S.online[i] = on; updateOnline(); });
+  u.on('online', (on) => { S.online[i] = on; diag(`[Banco ${i + 1}] Pro Tools (HUI) ${on ? 'risponde: CONNESSO' : 'non risponde più'}`); updateOnline(); });
   u.on('led', (z, p, on) => setLed(i, z, p, on));
   u.on('fader', (ch, v) => setFader(i, ch, v));
   u.on('vpot', (ch, v) => { if (ch < 8) setVpot(i, ch, v); });
@@ -379,6 +393,11 @@ $('#cfg-mode').onchange = () => document.body.classList.toggle('demo', $('#cfg-m
 $('#btn-connect').addEventListener('click', () => {
   const c = readForm(); store.set(c); startConnection(c);
   if (conn.cfg) $('#tabs [data-tab="transport"]').click();
+});
+$('#btn-copydiag').addEventListener('click', async () => {
+  const txt = DIAG.join('\n');
+  try { await navigator.clipboard.writeText(txt); log('Diagnostica copiata negli appunti.'); }
+  catch { const r = document.createRange(); r.selectNodeContents($('#diag')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); }
 });
 $('#btn-disconnect').addEventListener('click', () => { stopConnection(); buildStrips(); log('Disconnesso.'); updateOnline(); });
 
