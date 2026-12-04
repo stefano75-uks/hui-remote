@@ -39,6 +39,10 @@ function createWindow() {
   win.on('closed', () => { win = null; });
 }
 
+// Una sola copia dell'app: una seconda copia non potrebbe usare la stessa porta di ascolto
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   powerSaveBlocker.start('prevent-display-sleep');
