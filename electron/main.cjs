@@ -2,6 +2,7 @@
 const { app, BrowserWindow, ipcMain, powerSaveBlocker, Menu, shell } = require('electron');
 const path = require('path');
 const dgram = require('dgram');
+const os = require('os');
 
 const socks = new Map();
 let next = 1, win = null;
@@ -22,6 +23,8 @@ ipcMain.handle('udp-send', (_e, id, host, port, data) => new Promise((resolve, r
   if (!s) return reject('no socket');
   s.send(Buffer.from(data), port, host, (err) => (err ? reject(err.message) : resolve()));
 }));
+ipcMain.handle('udp-ifaces', () => Object.values(os.networkInterfaces()).flat()
+  .filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => a.address));
 ipcMain.on('udp-close', (_e, id) => { const s = socks.get(id); if (s) { socks.delete(id); try { s.close(); } catch {} } });
 
 function createWindow() {

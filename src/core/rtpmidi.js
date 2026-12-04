@@ -81,6 +81,8 @@ export class RtpMidiSession extends Emitter {
     this.a = adapter;
     this.host = opts.host;
     this.port = +opts.port || 5004;
+    this.peerCtrl = this.port;
+    this.peerData = this.port + 1;
     this.name = opts.name || 'HUI Remote';
     this.ssrc = rand32();
     this.token = rand32();
@@ -151,7 +153,8 @@ export class RtpMidiSession extends Emitter {
         this.a.send(sock.id, this.host, port, pkt).catch((e) => this.log(`  ERRORE invio a ${this.host}:${port}: ${e && e.message || e}`));
       };
       const timer = setInterval(send, 1000);
-      const cleanup = () => { clearInterval(timer); this.off('_reply', onReply); };
+      const cleanup = () => { clearInterval(timer); this.off('_reply', onReply); this._cancelInvite = null; };
+      this._cancelInvite = () => { cleanup(); reject(new Error('annullato')); };
       const onReply = (id, cmd, token, name) => {
         if (id !== sock.id || token !== this.token) return;
         cleanup();
@@ -179,7 +182,7 @@ export class RtpMidiSession extends Emitter {
     dv.setUint16(0, SIG); dv.setUint16(2, CMD.CK);
     dv.setUint32(4, this.ssrc); buf[8] = count;
     dv.setBigUint64(12, t1); dv.setBigUint64(20, t2); dv.setBigUint64(28, t3);
-    this.a.send(this.data.id, this.host, this.port + 1, buf).catch(() => {});
+    this.a.send(this.data.id, this.host, this.peerData, buf).catch(() => {});
   }
 
   _feedback() {
@@ -188,7 +191,7 @@ export class RtpMidiSession extends Emitter {
     const dv = new DataView(buf.buffer);
     dv.setUint16(0, SIG); dv.setUint16(2, CMD.RS);
     dv.setUint32(4, this.ssrc); dv.setUint32(8, (this.lastRxSeq << 16) >>> 0);
-    this.a.send(this.ctrl.id, this.host, this.port, buf).catch(() => {});
+    this.a.send(this.ctrl.id, this.host, this.peerCtrl, buf).catch(() => {});
     this.rsSent = this.lastRxSeq;
   }
 
@@ -210,13 +213,15 @@ export class RtpMidiSession extends Emitter {
         if (count === 0) this._sendCK(1, t1, now100us(), 0n);
         else if (count === 1) { this._sendCK(2, t1, t2, now100us()); this.lastSyncReply = Date.now(); }
         else this.lastSyncReply = Date.now();
+      } else if (cmd === CMD.IN && b.length >= 16) {
+        this._onInvite(id, dv.getUint32(8), b, host, port);
       } else if (cmd === CMD.BY) {
         this._lost('La sessione è stata chiusa dal computer');
       }
       return;
     }
     // pacchetto RTP-MIDI
-    if ((b[0] & 0xc0) !== 0x80 || (b[1] & 0x7f) !== 0x61 || id !== this.data.id) return;
+    if ((b[0] & 0xc0) !== 0x80 || (b[1] & 0x7f) !== 0x61 || id !== this.data.id || this.state !== 'connected') return;
     this.lastRxSeq = dv.getUint16(2);
     let off = 12 + (b[0] & 0x0f) * 4;
     if (off >= b.length) return;
@@ -226,6 +231,8 @@ export class RtpMidiSession extends Emitter {
     const msgs = parseMidiList(b.subarray(off, off + len), !!(flags & 0x20));
     for (const m of msgs) this._deliver(m);
   }
+
+  _onInvite() { /* l'iniziatore non accetta inviti */ }
 
   _deliver(m) {
     if (m[0] !== 0xf0 && m[0] !== 0xf7) { this.emit('midi', m); return; }
@@ -250,7 +257,7 @@ export class RtpMidiSession extends Emitter {
       const batch = this.queue.splice(0, 60);
       this.seq = (this.seq + 1) & 0xffff;
       const pkt = buildRtpPacket(this.seq, Number(now100us() & 0xffffffffn), this.ssrc, batch);
-      this.a.send(this.data.id, this.host, this.port + 1, pkt).catch(() => {});
+      this.a.send(this.data.id, this.host, this.peerData, pkt).catch(() => {});
     }
   }
 
@@ -262,16 +269,85 @@ export class RtpMidiSession extends Emitter {
   }
   disconnect() {
     if (this.ctrl && this.state === 'connected') {
-      this.a.send(this.ctrl.id, this.host, this.port, this._sessionPacket(CMD.BY, false)).catch(() => {});
+      this.a.send(this.ctrl.id, this.host, this.peerCtrl, this._sessionPacket(CMD.BY, false)).catch(() => {});
     }
     this._cleanup();
   }
   _cleanup() {
+    if (this._cancelInvite) this._cancelInvite();
     this.state = 'closed';
     this.timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
     this.timers = [];
     if (this.unlisten) this.unlisten();
     const c = this.ctrl, d = this.data;
     setTimeout(() => { if (c) this.a.close(c.id); if (d) this.a.close(d.id); }, 100);
+  }
+}
+
+
+/**
+ * Modalità "in ascolto": l'app è la sessione e il PC (rtpMIDI › Directory,
+ * oppure la Sessione di rete del Mac) si collega a lei.
+ */
+export class RtpMidiListener extends RtpMidiSession {
+  constructor(adapter, opts) {
+    super(adapter, { host: '', port: +opts.listenPort || 5006, name: opts.name });
+    this.listenPort = +opts.listenPort || 5006;
+  }
+  async connect() {
+    this.state = 'connecting';
+    this.emit('state', this.state);
+    let err = null;
+    for (let k = 0; k < 8; k++) {           // le porte di una connessione precedente possono essere in chiusura
+      try {
+        this.ctrl = await this.a.open(this.listenPort);
+        this.data = await this.a.open(this.listenPort + 1);
+        err = null; break;
+      } catch (e) {
+        err = e;
+        if (this.ctrl) { this.a.close(this.ctrl.id); this.ctrl = null; }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    if (err) {
+      const e = err;
+      throw new Error(`Impossibile ascoltare sulle porte ${this.listenPort}/${this.listenPort + 1} (${e && e.message || e}). Prova un'altra porta di ascolto.`);
+    }
+    this.unlisten = this.a.addListener((id, data, host, port) => this._onPacket(id, data, host, port));
+    this.log(`In ascolto sulle porte ${this.listenPort} (controllo) e ${this.listenPort + 1} (dati). In attesa che il PC si colleghi…`);
+    this.timers.push(setInterval(() => {
+      if (this.state === 'connected' && Date.now() - this.lastSyncReply > 60000) this._waitAgain('nessun segnale dal PC da 60 s');
+    }, 5000));
+  }
+  _onInvite(id, token, b, host, port) {
+    let name = '';
+    const end = b.indexOf(0, 16);
+    if (b.length > 16) name = new TextDecoder().decode(b.slice(16, end < 0 ? b.length : end));
+    const nameBytes = new TextEncoder().encode(this.name);
+    const ok = new Uint8Array(16 + nameBytes.length + 1);
+    const dv = new DataView(ok.buffer);
+    dv.setUint16(0, 0xffff); dv.setUint16(2, 0x4f4b);
+    dv.setUint32(4, 2); dv.setUint32(8, token); dv.setUint32(12, this.ssrc);
+    ok.set(nameBytes, 16);
+    this.a.send(id, host, port, ok).catch(() => {});
+    if (id === this.ctrl.id) {
+      this.host = host; this.peerCtrl = port; this.remoteName = name;
+      this.log(`Invito ricevuto da "${name}" (${host}:${port}) sulla porta di controllo: accettato.`);
+    } else if (id === this.data.id) {
+      this.host = host; this.peerData = port; this.remoteName = name || this.remoteName;
+      this.lastSyncReply = Date.now();
+      if (this.state !== 'connected') {
+        this.state = 'connected';
+        this.log(`Collegato a "${this.remoteName}" (${host}).`);
+        this.emit('state', 'connected');
+      }
+    }
+  }
+  _lost(reason) { this._waitAgain(reason); }
+  _waitAgain(reason) {
+    if (this.state === 'closed') return;
+    this.log(`Il PC si è scollegato (${reason}). Resto in ascolto…`);
+    this.state = 'connecting';
+    this.emit('state', 'connecting', reason);
   }
 }

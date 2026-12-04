@@ -1,7 +1,7 @@
 import { HuiUnit } from '../core/hui.js';
 import { SimHost } from '../core/sim.js';
-import { RtpMidiSession } from '../core/rtpmidi.js';
-import { getUdp, keepScreenOn } from './udp.js';
+import { RtpMidiSession, RtpMidiListener } from '../core/rtpmidi.js';
+import { getUdp, keepScreenOn, localAddresses } from './udp.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -17,7 +17,7 @@ const ICONS = {
 $$('[data-ico]').forEach((el) => (el.innerHTML = ICONS[el.dataset.ico]));
 
 // ------------------------------------------------ configurazione
-const DEFAULTS = { mode: 'net', host: '', ports: '5004', units: 1, invert: false, auto: true };
+const DEFAULTS = { mode: 'net', role: 'listen', lport: '5006', host: '', ports: '5004', units: 1, invert: false, auto: true };
 const store = {
   get() { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('huicfg') || '{}') }; } catch { return { ...DEFAULTS }; } },
   set(c) { try { localStorage.setItem('huicfg', JSON.stringify(c)); } catch {} },
@@ -46,7 +46,7 @@ function updateOnline() {
   else if (cfg.mode === 'demo') { txt = 'Demo'; cls = 'ok'; }
   else if (S.sess[0] !== 'connected') {
     const connecting = S.sess[0] === 'connecting' || S.sess[0] === undefined;
-    txt = connecting ? `connessione a ${cfg.host}…` : 'rete MIDI non raggiungibile';
+    txt = connecting ? (cfg.role === 'listen' ? 'in attesa del PC (rtpMIDI › Connect)…' : `connessione a ${cfg.host}…`) : 'rete MIDI non raggiungibile';
     cls = connecting ? 'warn' : 'bad';
     banner = connecting ? '' : `Sessione di rete MIDI non raggiungibile su ${cfg.host}. Riprovo…`;
   } else if (!S.online[0]) {
@@ -87,14 +87,17 @@ function startConnection(cfg) {
   const gen = conn.gen;
   const demo = cfg.mode === 'demo';
   document.body.classList.toggle('demo', demo);
+  const listen = !demo && cfg.role === 'listen';
+  document.body.classList.toggle('listen', listen);
   const ports = demo
     ? Array.from({ length: +cfg.units || 1 }, () => 0)
+    : listen ? [+cfg.lport || 5006]
     : String(cfg.ports || '5004').split(/[,; ]+/).map(Number).filter((p) => p > 0 && p < 65535).slice(0, 4);
   if (!ports.length) ports.push(5004);
-  diag(`Avvio: modalità ${demo ? 'Demo' : 'Pro Tools'} · ${demo ? '' : `host ${cfg.host} · porte ${ports.join(',')} · `}piattaforma ${platformName()}`);
+  diag(`Avvio: modalità ${demo ? 'Demo' : listen ? 'Pro Tools, in ascolto (il PC si collega)' : 'Pro Tools, l\'app si collega'} · ${demo ? '' : listen ? `porta ${ports[0]} · ` : `host ${cfg.host} · porte ${ports.join(',')} · `}piattaforma ${platformName()}`);
   const udp = demo ? null : getUdp();
   if (!demo && !udp) { log('Questa versione (browser) supporta solo la modalità Demo.'); updateOnline(); return; }
-  if (!demo && !/^\d{1,3}(\.\d{1,3}){3}$/.test(cfg.host)) { log("Inserisci l'indirizzo IP del computer (es. 192.168.1.20)."); updateOnline(); openSettings(); return; }
+  if (!demo && !listen && !/^\d{1,3}(\.\d{1,3}){3}$/.test(cfg.host)) { log("Inserisci l'indirizzo IP del computer (es. 192.168.1.20)."); updateOnline(); openSettings(); return; }
   conn.cfg = cfg;
 
   ports.forEach((port, i) => {
@@ -112,7 +115,9 @@ function startConnection(cfg) {
     const retry = (fn) => { conn.retry[i] = setTimeout(fn, 3000); };
     const open = async () => {
       if (gen !== conn.gen) return;
-      const s = new RtpMidiSession(udp, { host: cfg.host, port, name: `HUI Remote ${i + 1}` });
+      const s = listen
+        ? new RtpMidiListener(udp, { listenPort: port, name: 'HUI Remote' })
+        : new RtpMidiSession(udp, { host: cfg.host, port, name: `HUI Remote ${i + 1}` });
       conn.sessions[i] = s;
       target = (b) => s.send(b);
       s.on('midi', (m) => unit.feed(m));
@@ -379,17 +384,27 @@ function openSettings() {
 }
 $('#setbtn').onclick = openSettings;
 function fillForm(c) {
+  $('#cfg-role').value = c.role; $('#cfg-lport').value = c.lport;
+  document.body.classList.toggle('listen', c.role === 'listen');
   $('#cfg-mode').value = c.mode; $('#cfg-host').value = c.host; $('#cfg-ports').value = c.ports;
+  $('#myport').textContent = c.lport || '5006';
   $('#cfg-units').value = String(c.units); $('#cfg-invert').checked = c.invert; $('#cfg-auto').checked = c.auto;
   document.body.classList.toggle('demo', c.mode === 'demo');
 }
 function readForm() {
   return {
+    role: $('#cfg-role').value, lport: $('#cfg-lport').value.trim() || '5006',
     mode: $('#cfg-mode').value, host: $('#cfg-host').value.trim(), ports: $('#cfg-ports').value.trim() || '5004',
     units: +$('#cfg-units').value, invert: $('#cfg-invert').checked, auto: $('#cfg-auto').checked,
   };
 }
 $('#cfg-mode').onchange = () => document.body.classList.toggle('demo', $('#cfg-mode').value === 'demo');
+$('#cfg-role').onchange = () => document.body.classList.toggle('listen', $('#cfg-role').value === 'listen');
+$('#cfg-lport').oninput = () => { $('#myport').textContent = $('#cfg-lport').value.trim() || '5006'; };
+localAddresses().then((ips) => {
+  $('#myip').textContent = ips.length ? ips.join('  oppure  ') : "l'IP di questo dispositivo (Impostazioni › WiFi)";
+  if (ips.length) diag(`IP di questo dispositivo: ${ips.join(', ')}`);
+});
 $('#btn-connect').addEventListener('click', () => {
   const c = readForm(); store.set(c); startConnection(c);
   if (conn.cfg) $('#tabs [data-tab="transport"]').click();

@@ -18,6 +18,7 @@ function capUdp() {
     send: (id, host, port, data) => P.send({ id, host, port, data: u8ToB64(data) }),
     close: (id) => { P.close({ id }).catch(() => {}); },
     addListener(cb) { listeners.add(cb); return () => listeners.delete(cb); },
+    addresses: () => P.addresses().then((r) => r.addresses || []),
   };
   return cap;
 }
@@ -26,6 +27,15 @@ export function getUdp() {
   if (window.nativeUdp) return window.nativeUdp;
   if (Capacitor.isNativePlatform()) return capUdp();
   return null;
+}
+
+export async function localAddresses() {
+  try {
+    if (window.nativeUdp && window.nativeUdp.addresses) return await window.nativeUdp.addresses();
+    const u = getUdp();
+    if (u && u.addresses) return await u.addresses();
+  } catch {}
+  return [];
 }
 
 export function keepScreenOn() {

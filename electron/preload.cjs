@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('nativeUdp', {
   open: (port) => ipcRenderer.invoke('udp-open', port),
   send: (id, host, port, data) => ipcRenderer.invoke('udp-send', id, host, port, data),
   close: (id) => ipcRenderer.send('udp-close', id),
+  addresses: () => ipcRenderer.invoke('udp-ifaces'),
   addListener: (cb) => {
     const k = nextL++;
     byId.set(k, cb); listeners.add(cb);

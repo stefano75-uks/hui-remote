@@ -1,7 +1,7 @@
 // Test end-to-end: app core <-> RTP-MIDI <-> finto Pro Tools
 import { createNodeUdp } from './node-udp.mjs';
-import { startFakeProTools } from './fake-protools.mjs';
-import { RtpMidiSession, parseMidiList, buildRtpPacket } from '../src/core/rtpmidi.js';
+import { startFakeProTools, startFakeInitiator } from './fake-protools.mjs';
+import { RtpMidiSession, RtpMidiListener, parseMidiList, buildRtpPacket } from '../src/core/rtpmidi.js';
 import { HuiUnit } from '../src/core/hui.js';
 import assert from 'node:assert/strict';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -37,5 +37,21 @@ await sleep(300);
 assert.ok(unit.leds[2] & 4, 'mute ch3 acceso');
 console.log('play/mute/meter/timecode OK, tc =', unit.timecode());
 s.disconnect(); unit.destroy(); fake.close();
+// ---- modalità in ascolto: il "PC" (rtpMIDI) si collega all'app
+const udp2 = createNodeUdp();
+const L = new RtpMidiListener(udp2, { listenPort: 15106, name: 'HUI Remote' });
+const unit2 = new HuiUnit(0, (b) => L.send(b));
+L.on('midi', (m) => unit2.feed(m));
+await L.connect();
+const ini = startFakeInitiator('127.0.0.1', 15106, () => {});
+await sleep(2000);
+assert.equal(L.state, 'connected', 'listener collegato');
+assert.equal(L.remoteName, 'genesis');
+assert.ok(unit2.online, 'ping HUI tramite listener');
+unit2.button(0x0e, 4, true); unit2.button(0x0e, 4, false);
+await sleep(700);
+assert.ok(unit2.leds[0x0e] & (1 << 4), 'play via listener');
+console.log('modalità in ascolto OK: collegato a', L.remoteName, 'tc', unit2.timecode());
+ini.close(); L.disconnect(); unit2.destroy();
 console.log('TUTTI I TEST OK');
 setTimeout(() => process.exit(0), 200);

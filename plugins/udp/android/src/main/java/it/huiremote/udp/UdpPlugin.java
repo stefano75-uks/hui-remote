@@ -9,7 +9,11 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
+import java.net.Inet4Address;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.util.Collections;
+import com.getcapacitor.JSArray;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -83,6 +87,22 @@ public class UdpPlugin extends Plugin {
                 call.reject("send failed: " + e.getMessage());
             }
         });
+    }
+
+    @PluginMethod
+    public void addresses(PluginCall call) {
+        JSArray list = new JSArray();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address) list.put(a.getHostAddress());
+                }
+            }
+        } catch (Exception ignored) {}
+        JSObject ret = new JSObject();
+        ret.put("addresses", list);
+        call.resolve(ret);
     }
 
     @PluginMethod
